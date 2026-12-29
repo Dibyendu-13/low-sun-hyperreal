@@ -1,6 +1,6 @@
 /** Quadtree terrain (1 m cells by the road, kilometres of coast behind it) streamed from workers + scanned-surface splatting. */
 import * as THREE from 'three';
-import { Geo } from './gen'; import { Pool } from './pool'; import { patch, glNoise } from '../render/chunks';
+import { Geo } from './gen'; import { Pool } from './pool'; import { cheapAmbient, patch, glNoiseT, noiseTex } from '../render/chunks';
 const N = 32; interface Node { x: number; z: number; s: number; mesh: THREE.Mesh | null; state: 0 | 1 | 2; kids: Node[] | null; lo: number; hi: number; road: boolean; used: number }
 let IDX: THREE.BufferAttribute;
 function indices() { const I: number[] = [], w = N + 1; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = j * w + i, b = a + 1, c = a + w, d = c + 1; if ((i + j) & 1) I.push(a, c, b, b, c, d); else I.push(a, c, d, a, d, b); }
@@ -10,27 +10,30 @@ export class Terrain {
   group = new THREE.Group(); roots: Node[] = []; geo!: Geo; quality = 1; frame = 0; visible: Node[] = []; mat: THREE.MeshStandardMaterial;
   constructor(public pool: Pool, albedo: THREE.DataArrayTexture, normal: THREE.DataArrayTexture, public shared: any) {
     IDX = indices(); this.mat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, envMapIntensity: 1 });
-    patch(this.mat, 'terrain', s => { Object.assign(s.uniforms, { tA: { value: albedo }, tN: { value: normal }, uT: shared.time });
+    patch(this.mat, 'terrain', s => { cheapAmbient(s); Object.assign(s.uniforms, { tA: { value: albedo }, tN: { value: normal }, uT: shared.time, tNz: { value: noiseTex() } });
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aux; varying vec4 vAux; varying vec3 vW; varying vec3 vWN;').replace('#include <project_vertex>', '#include <project_vertex>\nvAux=aux; vW=(modelMatrix*vec4(transformed,1.)).xyz; vWN=normal;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', /* glsl */`#include <common>
-        precision highp sampler2DArray; uniform sampler2DArray tA,tN; uniform float uT; varying vec4 vAux; varying vec3 vW; varying vec3 vWN; ${glNoise}
+        precision highp sampler2DArray; uniform sampler2DArray tA,tN; uniform float uT; varying vec4 vAux; varying vec3 vW; varying vec3 vWN; ${glNoiseT}
         vec3 gN; float gR; float gAO; float gWet;
-        void lay(vec2 uv,float l,out vec3 c,out vec3 n){ c=texture(tA,vec3(uv,l)).rgb; n=texture(tN,vec3(uv,l)).xyz; }`)
+        vec2 gdx,gdy; // explicit gradients so layers can be skipped inside branches
+        void lay(vec2 uv,float s,float l,out vec3 c,out vec3 n){ c=textureGrad(tA,vec3(uv,l),gdx*s,gdy*s).rgb; n=textureGrad(tN,vec3(uv,l),gdx*s,gdy*s).xyz; }
+        vec3 layc(vec2 uv,float s,float l){ return textureGrad(tA,vec3(uv,l),gdx*s,gdy*s).rgb; }`)
         .replace('#include <map_fragment>', /* glsl */`
         { vec3 N0=normalize(vWN); float dist=distance(vW,cameraPosition), slope=1.-N0.y, rd=vAux.x*32.;
           float m1=fbm2(vW.xz*.021), m2=vn(vW.xz*.13+vW.y*.09), m3=fbm2(vW.xz*.0043+11.); vec2 uv=vW.xz; float far=smoothstep(25.,190.,dist);
-          vec3 c,n,c2,n2; vec3 grs,grn; // ground: green chaparral floor, dry grass, stony dirt
-          lay(uv*.36,0.,c,n); lay(uv*.061+.3,0.,c2,n2); grs=mix(c,c2,mix(.35,.8,far)); grn=n; grs=grs*vec3(.56,.55,.37);
-          lay(uv.yx*.41,1.,c,n); lay(uv.yx*.07,1.,c2,n2); vec3 dry=mix(c,c2,mix(.35,.8,far))*vec3(.62,.53,.36); float kd=smoothstep(.36,.62,m1+.20*(m2-.5)+.12*(c.g-.45)-vAux.z*.16); grs=mix(grs,dry,kd); grn=mix(grn,n,kd);
-          lay(uv*.33+.5,2.,c,n); vec3 drt=mix(c,vec3(dot(c,vec3(.33))),.35)*vec3(.62,.56,.49); float kt=smoothstep(.55,.72,m2*.6+slope*1.1+.25*(c.r-.5)+smoothstep(8.5,5.2,rd)*.35)*.9; kt=max(kt,smoothstep(6.6,5.3,rd+m2*.8)); grs=mix(grs,drt,kt); grn=mix(grn,n,kt);
-          float und=vAux.z; grs*=mix(1.,.62,und*(1.-kd*.6)*smoothstep(.2,.8,m2+.2)); // litter under trees
+          vec3 c=vec3(.3),n=vec3(.5,.5,.9),c2,n2; vec3 grs=vec3(.1),grn=vec3(.5,.5,.9); gdx=dFdx(uv); gdy=dFdy(uv); // green chaparral floor, dry grass, stony dirt
+          float cut=vAux.y; float rk=smoothstep(.30,.46,slope+cut*.34+(m2-.5)*.24+(m1-.5)*.18+smoothstep(6.,1.,vW.y)*.5*smoothstep(-6.,0.,vW.y)); float kt=0.;
+          if(rk<.985){ float kd=smoothstep(.36,.62,m1+.20*(m2-.5)-vAux.z*.16); kt=smoothstep(.55,.72,m2*.6+slope*1.1+smoothstep(8.5,5.2,rd)*.35)*.9; kt=max(kt,smoothstep(6.6,5.3,rd+m2*.8)); bool nearG=dist<150.; float mx2=mix(.35,.8,far);
+          if(kt<.985){ if(kd<.985){ if(nearG){ lay(uv*.36,.36,0.,c,n); } c2=layc(uv*.061+.3,.061,0.); grs=(nearG?mix(c,c2,mx2):c2)*vec3(.56,.55,.37); grn=n; }
+            if(kd>.015){ if(nearG){ lay(uv*.41+17.3,.41,1.,c,n); } c2=layc(uv*.07+5.7,.07,1.); vec3 dry=(nearG?mix(c,c2,mx2):c2)*vec3(.62,.53,.36); grs=mix(grs,dry,kd); grn=mix(grn,n,kd); } }
+          if(kt>.015){ lay(uv*.33+.5,.33,2.,c,n); vec3 drt=mix(c,vec3(dot(c,vec3(.33))),.35)*vec3(.62,.56,.49); grs=mix(grs,drt,kt); grn=mix(grn,n,kt); } }
+          float und=vAux.z; grs*=mix(1.,.62,und*.7*smoothstep(.2,.8,m2+.2)); // litter under trees
           // bedrock: biplanar scan, weathered in bands that dip with the strata
-          float cut=vAux.y; float rk=smoothstep(.30,.46,slope+cut*.34+(m2-.5)*.24+(m1-.5)*.18+smoothstep(6.,1.,vW.y)*.5*smoothstep(-6.,0.,vW.y));
           vec3 a=abs(N0); a=pow(a,vec3(5.)); a/=(a.x+a.y+a.z); vec3 rc=vec3(0),rn=vec3(0); vec3 rw=vec3(0);
           if(rk>.01){ float sc=.155; vec2 wob=vec2(m2,m1)*.5; float lyr=smoothstep(.42,.60,m3+.25*(m1-.5)); vec3 t1,t2,q1,q2;
             vec2 uX=vec2(vW.z,vW.y+vW.z*.12)*sc+wob*.2,uZ=vec2(vW.x,vW.y-vW.x*.10)*sc+wob*.2,uY=vW.xz*sc;
-            vec2 U=a.x>a.z?uX:uZ; float wy=smoothstep(.25,.7,a.y); lay(U,3.,t1,q1); lay(U*.83+.4,4.,t2,q2); t1=mix(t1,t2,lyr); q1=mix(q1,q2,lyr); if(wy>.01){ lay(uY,3.,t2,q2); t1=mix(t1,t2,wy); q1=mix(q1,q2,wy); }
-            vec3 big,bn; lay(U*.17+.21,mix(4.,3.,step(.5,lyr)),big,bn); t1*=mix(vec3(1.),big*2.1,.62); q1.xy=mix(q1.xy,bn.xy,.45);
+            vec2 U=a.x>a.z?uX:uZ; float wy=smoothstep(.25,.7,a.y); vec2 sx=gdx,sy=gdy; float yx=dFdx(vW.y),yy=dFdy(vW.y); gdx=a.x>a.z?vec2(sx.y,yx):vec2(sx.x,yx); gdy=a.x>a.z?vec2(sy.y,yy):vec2(sy.x,yy); t1=vec3(0.); q1=vec3(0.); if(lyr<.985){ lay(U,sc,3.,t1,q1); } if(lyr>.015){ lay(U*.83+.4,sc*.83,4.,t2,q2); t1=mix(t1,t2,lyr); q1=mix(q1,q2,lyr); } if(wy>.05){ gdx=sx; gdy=sy; lay(uY,sc,3.,t2,q2); t1=mix(t1,t2,wy); q1=mix(q1,q2,wy); }
+            vec3 big,bn; lay(U*.17+.21,sc*.17,mix(4.,3.,step(.5,lyr)),big,bn); t1*=mix(vec3(1.),big*2.1,.62); q1.xy=mix(q1.xy,bn.xy,.45);
             float band=vn(vec2(vW.y*.45+m1*5.+vW.x*.03,3.)); t1*=mix(.62,1.15,band); t1=mix(t1,vec3(dot(t1,vec3(.33)))*vec3(1.04,1.,.93),.78); t1=mix(t1,t1*t1*2.6,.45)*vec3(1.08,1.02,.94)*1.12;
             float moss=smoothstep(.52,.75,m2+N0.y*.35-cut*.12)*.55; t1=mix(t1,t1*vec3(.62,.70,.40),moss);
             float stain=smoothstep(.6,.85,vn(vec2((vW.x+vW.z)*.9,vW.y*.07)))*.35; t1*=1.-stain; rc=t1; rn=q1; }

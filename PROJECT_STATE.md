@@ -11,7 +11,8 @@ Tested headlessly in Chromium with a software renderer, and with `npm test`.
 - 120 Hz board physics: slope gravity, drag by posture, rolling loss, grip budget with banking and damp, roll inertia, slides, speed wobble, guardrail and roadside contact, crash and respawn.
 - Skinned rider with IK, five blended postures, ragdoll crashes.
 - Cameras: chase, helmet, asphalt, drone, replay director. Photo mode. Replay with slow motion.
-- Five graphics presets, adaptive resolution, automatic preset drop if the frame rate stays low.
+- Five graphics presets. First launch times real frames behind the loading screen and picks a preset and resolution; both keep adapting while riding.
+- Title and loading screen are in the HTML, and a browser without WebGL 2 gets instructions instead of a blank page. Menus fit windows down to 300 px tall.
 
 ## Not verified
 
@@ -36,6 +37,12 @@ Tested headlessly in Chromium with a software renderer, and with `npm test`.
 - `src/render/engine.ts` scene, three sun cascades, presets. `atmosphere.ts` bakes the sky progressively; dome, sea, haze and image lighting share it. `post.ts` HDR chain.
 - `src/rider/` pose solver, ragdoll, board. `tools/` offline asset pipeline (Python); its outputs are committed in `src/assets`.
 - `#test` in the URL stops the frame loop so tests can step `window.__ls.frame(dt)`.
+
+## Performance notes
+
+- Terrain, road, ocean and rock shaders read noise from one baked texture (`noiseTex` in `chunks.ts`). Do not go back to per-pixel hash noise there; it doubled frame time.
+- Rough surfaces take ambient light from a six-value cube (`cheapAmbient`), not the environment map.
+- `tools/shrink.py` is the last asset step. It cut the download from 17 MB to 12 MB.
 
 ## Next steps
 

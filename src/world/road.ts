@@ -1,6 +1,6 @@
 /** The highway: continuous banked ribbon with real shoulders, scanned asphalt at two scales, baked damage atlas, paint, rubber and damp. */
 import * as THREE from 'three';
-import { Geo, SHOULDER } from './gen'; import { RouteInfo } from '../game/sim'; import { patch, glNoise } from '../render/chunks';
+import { Geo, SHOULDER } from './gen'; import { RouteInfo } from '../game/sim'; import { patch, glNoise, glNoiseT, noiseTex } from '../render/chunks';
 /** 9.6 m x 32 m of cracks (R), repair patches (G), tar seams (B), stains (A). */
 export function bakeDamage(r: THREE.WebGLRenderer, hi: boolean) {
   const W = hi ? 1024 : 512, H = W * 4, rt = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.RepeatWrapping });
@@ -39,9 +39,9 @@ export function buildRoad(geo: Geo, info: RouteInfo, mat: THREE.Material) {
 const clampS = (g: Geo, s: number) => Math.max(0, Math.min(g.length - 1, s));
 export function roadMaterial(t: { d: THREE.Texture; n: THREE.Texture; d2: THREE.Texture; n2: THREE.Texture; gd: THREE.Texture; gn: THREE.Texture; dmg: THREE.Texture }, cps: { value: number[] }) {
   const m = new THREE.MeshStandardMaterial({ roughness: .8, metalness: 0 });
-  return patch(m, 'road', s => { Object.assign(s.uniforms, { rD: { value: t.d }, rN: { value: t.n }, rD2: { value: t.d2 }, gD: { value: t.gd }, gN_: { value: t.gn }, dmg: { value: t.dmg }, cps });
+  return patch(m, 'road', s => { Object.assign(s.uniforms, { rD: { value: t.d }, rN: { value: t.n }, rD2: { value: t.d2 }, gD: { value: t.gd }, gN_: { value: t.gn }, dmg: { value: t.dmg }, tNz: { value: noiseTex() }, cps });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 rd; attribute vec3 rk; attribute vec2 rt; varying vec4 vR; varying vec3 vK; varying vec2 vT; varying vec3 vW; varying vec3 vWN;').replace('#include <project_vertex>', '#include <project_vertex>\nvR=rd; vK=rk; vT=rt; vW=(modelMatrix*vec4(transformed,1.)).xyz; vWN=normal;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D rD,rN,rD2,gD,gN_,dmg; uniform float cps[6]; varying vec4 vR; varying vec3 vK; varying vec2 vT; varying vec3 vW; varying vec3 vWN; vec3 gN; float gR; float gAO; float gWet; ${glNoise}`)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D rD,rN,rD2,gD,gN_,dmg; uniform float cps[6]; varying vec4 vR; varying vec3 vK; varying vec2 vT; varying vec3 vW; varying vec3 vWN; vec3 gN; float gR; float gAO; float gWet; ${glNoiseT}`)
       .replace('#include <map_fragment>', /* glsl */`{
         float lat=vR.x,S=vR.y,hw=vR.z,dist=distance(vW,cameraPosition); vec2 p=vec2(lat,S); float aw=fwidth(lat)+fwidth(S)*.25; float near=smoothstep(9.,1.5,dist);
         float n1=vn(p*.35),n2=fbm2(p*vec2(.9,.22)+40.),n3=vn(p*3.1);

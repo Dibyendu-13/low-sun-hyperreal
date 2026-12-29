@@ -3,7 +3,7 @@
  * baked progressively into a panorama that the dome, ocean, haze and image-based lighting all share.
  */
 import * as THREE from 'three';
-import { glNoise } from './chunks';
+import { AMB, glNoise } from './chunks';
 export const SKY_MAP = /* glsl */`
 vec2 skyUv(vec3 d){ float e=asin(clamp(d.y,-1.,1.))/1.5707963; e=max(e,-.02); return vec2(atan(d.z,d.x)*.15915494+.5, .04+.96*sqrt(max(e,0.))+min(e,0.)*2.); }`;
 const FS = 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }';
@@ -64,7 +64,15 @@ export class Atmosphere {
     rt.scissorTest = true; rt.scissor.set(0, y0, rt.width, y1 - y0); rt.texture.generateMipmaps = i === n - 1; r.setRenderTarget(rt); r.render(this.scene, this.cam); r.setRenderTarget(old); r.autoClear = ac;
   }
   bakeAll() { this.mat.uniforms.T.value = this.time; this.draw(this.a, 0, 1); this.uni.uSkyA.value = this.a.texture; this.uni.uSkyB.value = this.a.texture; this.uni.uSkyMix.value = 0; this.mix = 0; this.slice = 0; this.updateEnv(); }
-  updateEnv() { const o = this.env; this.env = this.pm.fromScene(this.envScene, 0, .1, 100); o?.dispose(); }
+  private probe: THREE.WebGLRenderTarget | null = null; private pm2: THREE.ShaderMaterial | null = null;
+  /** Reads a 32x16 average of the sky back once per bake and folds it into the ambient cube. */
+  private ambient() {
+    const W = 32, H = 16, r = this.r, rt = this.probe ??= new THREE.WebGLRenderTarget(W, H, { type: THREE.FloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); this.pm2 ??= new THREE.ShaderMaterial({ depthTest: false, uniforms: { t: this.uni.uSkyA }, vertexShader: FS, fragmentShader: `varying vec2 vUv; uniform sampler2D t; ${SKY_MAP} void main(){ float a=(vUv.x-.5)*6.2831853,y=vUv.y,h=sqrt(max(0.,1.-y*y)); gl_FragColor=min(textureLod(t,skyUv(vec3(cos(a)*h,y,sin(a)*h)),4.),vec4(9.)); }` });
+    const q = this.scene.children[0] as THREE.Mesh, m = q.material, old = r.getRenderTarget(); q.material = this.pm2; r.setRenderTarget(rt); r.render(this.scene, this.cam); q.material = m; const d = new Float32Array(W * H * 4); r.readRenderTargetPixels(rt, 0, 0, W, H, d); r.setRenderTarget(old);
+    const u = new THREE.Vector3(), s = new THREE.Vector3(), b = new THREE.Vector3(), sx = this.dir.x, sz = this.dir.z, l = Math.hypot(sx, sz) || 1; let wu = 0, ws = 0, wb = 0; for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = (j * W + i) * 4, a = ((i + .5) / W - .5) * 6.2831853, y = (j + .5) / H, h = Math.sqrt(1 - y * y), c = (Math.cos(a) * sx + Math.sin(a) * sz) / l * h, add = (v: THREE.Vector3, w: number) => { v.x += d[k] * w; v.y += d[k + 1] * w; v.z += d[k + 2] * w; }; add(u, y); wu += y; if (c > 0) { add(s, c); ws += c; } else { add(b, -c); wb -= c; } } u.divideScalar(wu); s.divideScalar(ws); b.divideScalar(wb);
+    const E = Math.max(this.dir.y + .12, .08) * 2.2, g = new THREE.Vector3(this.sunColor.r * .036 * E, this.sunColor.g * .028 * E, this.sunColor.b * .018 * E).addScaledVector(u, .22), I = 1.3; AMB.aUp.value.copy(u).multiplyScalar(I); AMB.aDn.value.copy(g).multiplyScalar(I); AMB.aSun.value.copy(s).add(g).multiplyScalar(.5 * I); AMB.aBack.value.copy(b).add(g).multiplyScalar(.5 * I); AMB.aDir.value.set(sx / l, sz / l);
+  }
+  updateEnv() { this.ambient(); const o = this.env; this.env = this.pm.fromScene(this.envScene, 0, .1, 100); o?.dispose(); }
   /** Clouds drift: the next panorama is painted a strip per frame, then cross-faded in. */
   update(dt: number) {
     if (!this.live) return; this.time += dt;

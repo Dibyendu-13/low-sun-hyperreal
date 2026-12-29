@@ -1,6 +1,6 @@
 /** Pacific-style swell: Gerstner geometry near the camera, spectral normals, Fresnel sky reflection, sun glitter, surf that knows the seabed. */
 import * as THREE from 'three';
-import { Geo } from './gen'; import { SKY_MAP } from '../render/atmosphere'; import { glNoise } from '../render/chunks'; import { rng } from './noise';
+import { Geo } from './gen'; import { SKY_MAP } from '../render/atmosphere'; import { glNoiseT, noiseTex } from '../render/chunks'; import { rng } from './noise';
 function spectrum(size = 256) { // tileable slope map from a random directional sea
   const r = rng(99), w: number[][] = []; for (let i = 0; i < 70; i++) { const k = Math.pow(r(), 1.6) * 26 + 1.5, a = (r() + r() + r() - 1.5) * 1.25; let kx = Math.round(Math.cos(a) * k), ky = Math.round(Math.sin(a) * k); if (!kx && !ky) kx = 1; const l = Math.hypot(kx, ky); w.push([kx, ky, .055 / Math.pow(l, .42), r() * 6.28]); }
   const S = new Float32Array(size * size * 2), d = new Uint8Array(size * size * 4); let m = 0; for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) { let sx = 0, sy = 0; for (const [kx, ky, a, p] of w) { const c = Math.cos((kx * x + ky * y) / size * 6.283185 + p) * a, l = Math.hypot(kx, ky); sx += c * kx / l; sy += c * ky / l; } const i = (y * size + x) * 2; S[i] = sx; S[i + 1] = sy; m = Math.max(m, Math.abs(sx), Math.abs(sy)); }
@@ -10,7 +10,7 @@ export class Ocean {
   constructor(sky: any, time: any) {
     const P: number[] = [], I: number[] = [], R = 150, S = 200; for (let r = 0; r <= R; r++) { const d = r === 0 ? 0 : 1.2 * Math.pow(26000 / 1.2, (r - 1) / (R - 1)); for (let a = 0; a < S; a++) { const t = a / S * 6.2831853; P.push(Math.cos(t) * d, 0, Math.sin(t) * d); } } for (let r = 0; r < R; r++) for (let a = 0; a < S; a++) { const b = (a + 1) % S, p = r * S; I.push(p + a, p + b, p + S + a, p + b, p + S + b, p + S + a); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I);
-    this.u = { ...sky, uT: time, wN: { value: spectrum() }, bed: { value: null }, cl: { value: null }, zr: { value: new THREE.Vector2() }, sunI: { value: 1 } };
+    this.u = { ...sky, uT: time, wN: { value: spectrum() }, bed: { value: null }, cl: { value: null }, zr: { value: new THREE.Vector2() }, sunI: { value: 1 }, tNz: { value: noiseTex() } };
     const m = new THREE.ShaderMaterial({ uniforms: this.u, transparent: true, depthWrite: true, toneMapped: false, vertexShader: /* glsl */`
       uniform float uT; varying vec3 w; varying float cr; uniform sampler2D bed,cl; uniform vec2 zr;
       void G(vec2 d,float L,float A,float s,vec2 p,float f,inout vec3 o,inout float c){ float k=6.2831853/L,ph=k*dot(d,p)-sqrt(9.81*k)*uT+s; float a=A*f; o.xz+=-d*a*.75*sin(ph)*.9; o.y+=a*cos(ph); c+=a*cos(ph); }
@@ -18,7 +18,7 @@ export class Ocean {
         vec3 o=vec3(0); cr=0.; float f1=smoothstep(850.,190.,d)*dep,f2=smoothstep(280.,60.,d)*dep,f3=smoothstep(110.,22.,d)*dep;
         G(normalize(vec2(-1.,.22)),88.,.62,0.,p.xz,f1,o,cr); G(normalize(vec2(-.93,-.36)),57.,.40,1.7,p.xz,f1,o,cr); G(normalize(vec2(-.80,.6)),31.,.22,4.1,p.xz,f2,o,cr); G(normalize(vec2(-.97,.1)),19.,.13,2.2,p.xz,f2,o,cr); G(normalize(vec2(-.5,-.86)),11.,.07,5.2,p.xz,f3,o,cr); G(normalize(vec2(-.9,.45)),7.,.045,.7,p.xz,f3,o,cr);
         p+=o; w=p; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`, fragmentShader: /* glsl */`
-      precision highp float; varying vec3 w; varying float cr; uniform float uT,uSkyMix,sunI; uniform sampler2D uSkyA,uSkyB,wN,bed,cl; uniform vec2 zr; uniform vec3 uSun,uSunCol; ${SKY_MAP} ${glNoise}
+      precision highp float; varying vec3 w; varying float cr; uniform float uT,uSkyMix,sunI; uniform sampler2D uSkyA,uSkyB,wN,bed,cl; uniform vec2 zr; uniform vec3 uSun,uSunCol; ${SKY_MAP} ${glNoiseT}
       vec3 skyc(vec3 d,float l){ vec2 u=skyUv(d); return mix(textureLod(uSkyA,u,l).rgb,textureLod(uSkyB,u,l).rgb,uSkyMix); }
       vec2 S(vec2 p,float L,vec2 v){ return texture2D(wN,p/L+v*uT/L).xy*2.-1.; }
       vec2 gs(vec2 d,float L,float A,float s,vec2 p){ float k=6.2831853/L; return -d*k*A*sin(k*dot(d,p)-sqrt(9.81*k)*uT+s); }

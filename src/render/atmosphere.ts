@@ -54,10 +54,13 @@ export class Atmosphere {
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(10, 48, 24), domeMat(false)); this.dome.frustumCulled = false; this.dome.renderOrder = 50;
     const ed = new THREE.Mesh(new THREE.SphereGeometry(10, 48, 24), domeMat(true)); ed.frustumCulled = false; this.envScene.add(ed);
   }
-  setSun(azDeg: number, elDeg: number, cover = this.mat.uniforms.cover.value) {
+  onLight: () => void = () => { }; private next: [number, number] | null = null;
+  /** Moves the sun with the next progressive bake, so there is no hitch. */
+  drift(az: number, el: number) { this.next = [az, el]; }
+  setSun(azDeg: number, elDeg: number, cover = this.mat.uniforms.cover.value) { this.next = null; this.aim(azDeg, elDeg, cover); this.bakeAll(); }
+  private aim(azDeg: number, elDeg: number, cover: number) {
     this.az = azDeg; this.el = elDeg; this.mat.uniforms.cover.value = cover; const a = azDeg * Math.PI / 180, e = elDeg * Math.PI / 180; this.dir.set(Math.cos(e) * Math.cos(a), Math.sin(e), Math.cos(e) * Math.sin(a));
     const t = sunTransmittance(e); const k = 15; this.sunColor.setRGB(Math.pow(t[0], .8) * k, Math.pow(t[1], .8) * k, Math.pow(t[2], .74) * k); this.uni.uSun.value.copy(this.dir); this.uni.uSunCol.value.copy(this.sunColor);
-    this.bakeAll();
   }
   private draw(rt: THREE.WebGLRenderTarget, i: number, n: number) {
     const r = this.r, old = r.getRenderTarget(), ac = r.autoClear; r.autoClear = false; const h = rt.height, y0 = Math.floor(i / n * h), y1 = Math.floor((i + 1) / n * h);
@@ -74,9 +77,10 @@ export class Atmosphere {
   }
   updateEnv() { this.ambient(); const o = this.env; this.env = this.pm.fromScene(this.envScene, 0, .1, 100); o?.dispose(); }
   /** Clouds drift: the next panorama is painted a strip per frame, then cross-faded in. */
+  private moved = false;
   update(dt: number) {
     if (!this.live) return; this.time += dt;
-    if (this.slice < this.slices) { if (this.slice === 0) this.mat.uniforms.T.value = this.time + 9; this.draw(this.b, this.slice, this.slices); this.slice++; if (this.slice === this.slices) { this.uni.uSkyB.value = this.b.texture; this.mix = 0; } }
-    else { this.mix += dt / 8; this.uni.uSkyMix.value = Math.min(1, this.mix); if (this.mix >= 1) { const t = this.a; this.a = this.b; this.b = t; this.uni.uSkyA.value = this.a.texture; this.uni.uSkyB.value = this.a.texture; this.uni.uSkyMix.value = 0; this.slice = 0; } }
+    if (this.slice < this.slices) { if (this.slice === 0) { this.mat.uniforms.T.value = this.time + 9; if (this.next) { this.aim(this.next[0], this.next[1], this.mat.uniforms.cover.value); this.next = null; this.moved = true; } } this.draw(this.b, this.slice, this.slices); this.slice++; if (this.slice === this.slices) { this.uni.uSkyB.value = this.b.texture; this.mix = 0; } }
+    else { this.mix += dt / 8; this.uni.uSkyMix.value = Math.min(1, this.mix); if (this.mix >= 1) { const t = this.a; this.a = this.b; this.b = t; this.uni.uSkyA.value = this.a.texture; this.uni.uSkyB.value = this.a.texture; this.uni.uSkyMix.value = 0; this.slice = 0; if (this.moved) { this.moved = false; this.updateEnv(); this.onLight(); } } }
   }
 }

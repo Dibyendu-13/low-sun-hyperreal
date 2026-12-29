@@ -3,7 +3,7 @@
 canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--sun);outline-offset:4px}
 .w{font-stretch:125%}.n{font-variant-numeric:tabular-nums}
-#fade{position:fixed;inset:0;background:#0d0a08;pointer-events:none;opacity:0;transition:opacity .35s}#fade.on{opacity:1}
+#fade{position:fixed;inset:0;background:#0d0a08;pointer-events:none;opacity:0;transition:opacity .2s;display:flex;align-items:flex-end;padding:clamp(24px,6vw,104px)}#fade.on{opacity:1}#fade span{color:var(--dim);opacity:0}#fade.on span{opacity:1;transition:opacity .3s .5s}
 .screen{position:fixed;inset:0;display:none}.screen.on{display:block}
 .screen::before{content:'';position:absolute;inset:0;background:linear-gradient(90deg,rgba(10,7,5,.72),rgba(10,7,5,.30) 46%,transparent 70%);pointer-events:none}
 .pad{position:absolute;left:calc(clamp(24px,6vw,104px) - 12px);top:0;bottom:0;width:min(700px,calc(86vw + 24px));display:flex;flex-direction:column;justify-content:safe center;gap:clamp(10px,3.2vh,34px);overflow:auto;scrollbar-width:none;padding:24px 12px}

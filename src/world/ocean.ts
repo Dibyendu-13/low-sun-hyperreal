@@ -27,12 +27,12 @@ export class Ocean {
         float cat=.75+.5*fbm2(p*.004+uT*.004); // wind lanes
         vec2 n=S(p,9.,vec2(1.1,.3))*.20*smoothstep(160.,20.,D)+S(p.yx,27.,vec2(-.4,1.9))*.20*smoothstep(700.,60.,D)+S(p,83.,vec2(3.1,-.7))*.17*smoothstep(2600.,250.,D)+S(p.yx,310.,vec2(.8,4.6))*.10*smoothstep(9000.,1200.,D);
         n*=cat; float sh=clamp(dep/7.,.12,1.); n+=(gs(normalize(vec2(-1.,.22)),88.,.62,0.,p)+gs(normalize(vec2(-.93,-.36)),57.,.4,1.7,p)+gs(normalize(vec2(-.8,.6)),31.,.22,4.1,p)+gs(normalize(vec2(-.97,.1)),19.,.13,2.2,p))*sh*smoothstep(7000.,1500.,D)*.9;
-        float un=smoothstep(60.,4000.,D); vec3 N=normalize(vec3(-n.x,1.,-n.y)); float nv=max(dot(N,V),.02);
+        float un=smoothstep(60.,4000.,D); vec3 N=normalize(vec3(-n.x,1.,-n.y)); float nv=clamp(dot(N,V),.02,1.);
         // unresolved slopes widen the highlight and lift the reflected ray
         float sig=mix(.0045,.030,sqrt(un))*cat; float F=.02+.98*pow(1.-nv,5.)/(1.+22.*sig); 
         vec3 R=reflect(-V,N); R.y=abs(R.y)+sig*3.2+.012; R=normalize(R); vec3 refl=skyc(R,1.+un*3.5);
         // Cook-Torrance sun on a Beckmann sea
-        vec3 H=normalize(uSun+V); vec3 Hn=H; float ch=max(dot(N,Hn),1e-3),t2=(1.-ch*ch)/(ch*ch); float a2=sig*2.; float Dn=exp(-t2/a2)/(3.14159*a2*ch*ch*ch*ch); float fh=.02+.98*pow(1.-max(dot(V,H),0.),5.); float nl=max(dot(N,uSun),0.0)+.02; float sp=Dn*fh/(4.*max(nv,.09)+.12)*smoothstep(-.02,.05,dot(N,uSun)+.05); 
+        vec3 H=normalize(uSun+V); vec3 Hn=H; float ch=max(dot(N,Hn),1e-3),t2=(1.-ch*ch)/(ch*ch); float a2=sig*2.; float Dn=exp(-t2/a2)/(3.14159*a2*ch*ch*ch*ch); float fh=.02+.98*pow(1.-clamp(dot(V,H),0.,1.),5.); float nl=max(dot(N,uSun),0.0)+.02; float sp=Dn*fh/(4.*max(nv,.09)+.12)*smoothstep(-.02,.05,dot(N,uSun)+.05); 
         float spk=mix(.35+1.9*pow(vn(p*1.7+uT*1.3)*vn(p*2.9-uT*1.1),1.5)*2.,1.,smoothstep(60.,900.,D)); vec3 sun=uSunCol*min(sp*spk,55.)*.34*sunI;
         vec3 E=uSunCol*max(uSun.y,.04)*.55+skyc(vec3(0,1,0),6.)*1.1+skyc(normalize(vec3(uSun.x,.35,uSun.z)),6.)*.5; vec3 deep=vec3(.0035,.017,.024),shal=vec3(.030,.100,.090),sandc=vec3(.20,.16,.11);
         vec3 body=mix(deep,shal,exp(-dep*.17)); body=mix(body,sandc*exp(-dep*vec3(.9,.5,.45)),exp(-dep*.9)); float sss=pow(max(dot(V,-vec3(uSun.x,-.1,uSun.z)),0.),3.)*max(cr,0.); body+=vec3(.012,.055,.045)*sss*1.2; vec3 col=body*E*.42*(1.-F)+refl*F;

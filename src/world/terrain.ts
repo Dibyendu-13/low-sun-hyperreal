@@ -56,12 +56,18 @@ export class Terrain {
   private free(n: Node) { if (n.kids) { n.kids.forEach(k => this.free(k)); n.kids = null; } if (n.mesh) { this.group.remove(n.mesh); n.mesh.geometry.index = null; n.mesh.geometry.dispose(); n.mesh = null; } n.state = 0; }
   dispose() { this.roots.forEach(r => this.free(r)); this.roots = []; this.visible = []; }
   /** Returns true when everything wanted this frame is resident. */
+  /** Keeps the start line resident at full detail without drawing it, so dropping in never waits for terrain. */
+  pin: THREE.Vector3 | null = null; pinned = false;
+  private keep(n: Node, p: THREE.Vector3): boolean {
+    n.used = this.frame; if (n.state !== 2) { this.load(n, 600 - n.s); return false; } const d = Math.hypot(Math.max(n.x - p.x, 0, p.x - n.x - n.s), Math.max(n.z - p.z, 0, p.z - n.z - n.s), Math.max(n.lo - p.y, 0, p.y - n.hi)), k = (n.s <= 32 ? 0 : n.road && n.s >= 64 ? (n.s <= 64 ? 1.9 : 3.4) : 1.35) * this.quality;
+    if (n.s <= 32 || n.hi < -14 || d >= n.s * k) return true; if (!n.kids) { const h = n.s / 2; n.kids = [this.node(n.x, n.z, h), this.node(n.x + h, n.z, h), this.node(n.x, n.z + h, h), this.node(n.x + h, n.z + h, h)]; } let ok = true; for (const c of n.kids) ok = this.keep(c, p) && ok; return ok;
+  }
   update(p: THREE.Vector3) {
     this.frame++; for (const v of this.visible) if (v.mesh) v.mesh.visible = false; this.visible = []; let ready = true;
     const go = (n: Node): boolean => { const dx = Math.max(n.x - p.x, 0, p.x - n.x - n.s), dz = Math.max(n.z - p.z, 0, p.z - n.z - n.s), dy = Math.max(n.lo - p.y, 0, p.y - n.hi), d = Math.hypot(dx, dz, dy); n.used = this.frame;
       const k = (n.s <= 32 ? 0 : n.road && n.s >= 64 ? (n.s <= 64 ? 1.9 : 3.4) : 1.35) * this.quality, deep = n.state === 2 && n.hi < -14;
       if (n.s > 32 && !deep && d < n.s * k) { if (!n.kids) { const h = n.s / 2; n.kids = [this.node(n.x, n.z, h), this.node(n.x + h, n.z, h), this.node(n.x, n.z + h, h), this.node(n.x + h, n.z + h, h)]; } let ok = true; for (const c of n.kids) if (c.state !== 2) { this.load(c, d - c.s); ok = false; } if (ok) { for (const c of n.kids) go(c); return true; } ready = false; }
       if (n.state !== 2) { this.load(n, d - n.s * 4); ready = false; return false; } if (!deep) { n.mesh!.visible = true; this.visible.push(n); } if (n.kids && n.kids.every(c => this.frame - c.used > 240)) { n.kids.forEach(c => this.free(c)); n.kids = null; } return true; };
-    for (const r of this.roots) go(r); this.pool.pump(); return ready;
+    for (const r of this.roots) go(r); if (this.pin && (this.frame % 10 === 0 || !this.pinned)) { let ok = true; for (const r of this.roots) ok = this.keep(r, this.pin) && ok; this.pinned = ok; } this.pool.pump(); return ready;
   }
 }
